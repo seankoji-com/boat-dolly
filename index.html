@@ -292,7 +292,7 @@ table.lt th{background:var(--yellow)}
       </div>
       <button class="cta" id="copyBtn">Copy shopping list</button>
       <button class="cta sec" id="toBook">Back to build booklet</button>
-      <button class="clearlist" id="resetBtn">Clear my ticks and prices</button>
+      <button class="clearlist noprint" id="resetBtn">Clear everything saved here</button>
       <p class="disclaimer">Prices are from the linked listings on 8 November 2026, in AUD including GST, and they change. Type the real price into any item to update the total. Tools and drill bits are not included. Check stock with each store before you go.</p>
     </aside>
   </div>
@@ -1265,7 +1265,7 @@ function pStep(i){
     ${stepAnimates(i,main)?`<div class="player noprint" style="--c:${stCol}"><button class="animbtn" id="animbtn" onclick="toggleAnim()">${animLabel()}</button><input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="Animation position" oninput="scrubTo(this.value/1000)" onpointerdown="SCRUBBING=true" onpointerup="SCRUBBING=false" onpointercancel="SCRUBBING=false" onlostpointercapture="SCRUBBING=false" onblur="SCRUBBING=false"></div>
     <div class="phases noprint">${(s.st===0?['Mark','Cut','Apart']:s.st===1?['Line up','Drill','Done']:['Parts','Fit','Done']).map(t=>`<span>${t}</span>`).join('')}</div>`:''}
     <p class="caption">${s.cap}</p>
-    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">These ticks stay for today only, so each new check starts from scratch.</p>`:''}
+    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">These ticks are kept until the end of today. Untick them before you check again.</p>`:''}
     ${s.tip?`<div class="tip"><span class="bang">!</span><span>${s.tip}</span></div>`:''}
   </div></div>`;
 }
@@ -1370,7 +1370,7 @@ const NAV_SHORT=['Cut','Drill','Axle','Layout','Bolt','Wheels','Cradle'];
 const NAV_GROUPS=[['Start','#5d6872',p=>['cover','start','parts'].includes(p)],
   ...STAGES.map(([,c],k)=>[NAV_SHORT[k],c,p=>/^s\d+$/.test(p)&&STEPS[+p.slice(1)].st===k]),
   ['After','#0d5257',p=>['loading','test','templates','done','grownups'].includes(p)]];
-function go(i){pageIdx=Math.max(0,Math.min(PAGES.length-1,i));keepPlace();renderPage();setHash(pageToHash(pageIdx));window.scrollTo({top:0,behavior:'smooth'})}
+function go(i){pageIdx=Math.max(0,Math.min(PAGES.length-1,i));peekFrom=null;keepPlace();renderPage();setHash(pageToHash(pageIdx));window.scrollTo({top:0,behavior:'smooth'})}
 function goTpl(){showTab('book');go(PAGES.indexOf('templates'))}
 document.getElementById('prev').onclick=()=>go(pageIdx-1);
 document.getElementById('next').onclick=()=>go(pageIdx+1);
@@ -1420,7 +1420,7 @@ listDefaults();
 
 /* ---------- saved progress, kept in this browser ----------
    Only what the reader changed is saved, so new listed prices still reach everyone else.
-   Every change re-reads the save first, so a second tab left open can't undo it. */
+   Every change re-reads the save first, so a second tab left open can't undo ticks or prices. */
 const SAVE_KEY='boat-dolly';
 let canSave=true,savedRaw=null,place=-1;/* place = index of the last step read, -1 for none */
 /* final-check lines, by their words, so a reworded check starts unticked. They last one day: an old tick must not pass for a new check */
@@ -1432,9 +1432,9 @@ function load(){
   let raw,d;try{raw=localStorage.getItem(SAVE_KEY)}catch(e){canSave=false;return null}
   if(raw===savedRaw)return null;
   savedRaw=raw;try{d=JSON.parse(raw)||{}}catch(e){d={}}
-  const num=v=>typeof v==='number'&&isFinite(v)&&v>=0;
+  const num=v=>typeof v==='number'&&isFinite(v)&&v>=0,items=d.items||{};
   listDefaults();
-  Object.entries(d.items||{}).forEach(([r,v])=>{const c=Object.hasOwn(cart,r)&&cart[r];if(!c||!v)return;c.picked=v.picked===true;if(num(v.price))c.price=v.price;if(Number.isInteger(v.qty)&&v.qty>=0)c.qty=v.qty});
+  Object.keys(cart).forEach(r=>{const c=cart[r],v=items[r];if(!v)return;c.picked=v.picked===true;if(num(v.price))c.price=v.price;if(Number.isInteger(v.qty)&&v.qty>=0)c.qty=v.qty});
   if(num(d.budget))budget=d.budget;
   ticked.clear();tickDay=today();if(d.checkDay===tickDay&&Array.isArray(d.checks))d.checks.forEach(t=>ticked.add(t));
   place=Number.isInteger(d.step)&&STEPS[d.step]?d.step:-1;
@@ -1451,8 +1451,12 @@ function change(f){load();f();save()}
 function keepPlace(){const m=/^s(\d+)$/.exec(PAGES[pageIdx]);if(m)change(()=>{place=+m[1]})}
 function tickCheck(i,j,on){let old;change(()=>{old=dropOldTicks();ticked[on?'add':'delete'](STEPS[i].checks[j])});if(old)renderPage()}
 /* another tab changed something, or a phone woke this one up */
-function refresh(){const old=tickDay!==today();if(!load()&&!old)return;renderCart();if(PAGES[pageIdx]==='cover'||STEPS[+PAGES[pageIdx].slice(1)]?.checks)renderPage()}
-window.addEventListener('storage',refresh);window.addEventListener('pageshow',refresh);
+const showsSaved=()=>PAGES[pageIdx]==='cover'||!!STEPS[+PAGES[pageIdx].slice(1)]?.checks;
+function refresh(){
+  if(document.activeElement?.matches('.priceedit,#bInput'))return;/* don't wipe a half-typed number */
+  const old=dropOldTicks(),d=load();if(d)renderCart();if((d||old)&&showsSaved())renderPage();
+}
+['storage','pageshow','focus'].forEach(e=>window.addEventListener(e,refresh));setInterval(refresh,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 const stepsUsing=letters=>STEPS.map((s,i)=>s.parts.some(([k])=>letters.includes(PART[k].b))?i:-1).filter(i=>i>=0);
 const lineTotal=r=>cart[r].qty*cart[r].price;
@@ -1471,7 +1475,7 @@ function itemHTML(ref,p){
       ${p.why?`<div class="flag">${p.why}</div>`:''}</div>${ctl}</div>`;
 }
 function renderCart(){
-  document.getElementById('items').innerHTML=`<p class="buynote">Prices come from the linked listings on 8 November 2026. They change, so type in what you actually pay.</p><p class="buynote">${canSave?'<b>Your ticks, prices and quantities are saved in this browser.</b> Safari may clear them if you stay away for a week, so copy the list to keep a record.':"<b>This browser isn't saving your list.</b> Copy it before you close the page."}</p>`+Object.entries(STORES).map(([k,[nm,note]])=>{const rs=Object.entries(SHOP).filter(([,p])=>p.store===k);
+  document.getElementById('items').innerHTML=`<p class="buynote">Prices come from the linked listings on 8 November 2026. They change, so type in what you actually pay.</p><p class="buynote noprint">${canSave?'<b>Your list, budget and place in the steps are saved in this browser.</b> Safari may clear them if you stay away for a week, so copy the list to keep a record.':"<b>This browser isn't saving your list.</b> Copy it before you close the page."}</p>`+Object.entries(STORES).map(([k,[nm,note]])=>{const rs=Object.entries(SHOP).filter(([,p])=>p.store===k);
     return `<h2 class="storeh">${nm}${note?` <small>${note}</small>`:''}<span class="stot">${money(rs.reduce((a,[r])=>a+lineTotal(r),0))}</span></h2>`+rs.map(([r,p])=>itemHTML(r,p)).join('')}).join('')+
     `<div class="save"><h3>Need more room in the budget?</h3><ul>${SAVE_TIPS.map(([h,t])=>`<li><b>${h}.</b> ${t}</li>`).join('')}</ul></div>`;
   const live=Object.entries(cart).filter(([,c])=>c.qty>0);
@@ -1496,9 +1500,12 @@ function setBudget(v){change(()=>{budget=numOr(v,BUDGET_DEFAULT)});renderCart()}
 function setQty(r,d){change(()=>{cart[r].qty=Math.max(0,cart[r].qty+d)});renderCart()}
 function setPrice(r,v){change(()=>{cart[r].price=numOr(v,SHOP[r].price)});renderCart()}
 function pick(r,v){change(()=>{cart[r].picked=v});renderCart()}
-function resetList(){if(!confirm('Clear your ticks, prices, quantities and budget? The list goes back to how it started.'))return;change(listDefaults);renderCart();toast('List cleared')}
+function clearSaved(){
+  if(!confirm('Clear all your ticks, prices, quantities, budget and place in the steps?'))return;
+  listDefaults();ticked.clear();place=-1;pageIdx=0;storeMode=false;save();showMode();renderPage();renderCart();toast('All cleared');
+}
 /* a look at a step from the trolley: Back returns to the trolley, and the saved step stays put */
-function jump(i){pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book')}
+function jump(i){peekFrom=pageIdx;pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book')}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1600)}
 function showMode(){document.getElementById('m-store').classList.toggle('on',storeMode);document.getElementById('m-shop').classList.toggle('on',!storeMode)}
 function setMode(v){change(()=>{storeMode=v});showMode();renderCart()}
@@ -1509,17 +1516,18 @@ document.getElementById('copyBtn').onclick=()=>{
   (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('List copied'),()=>prompt('Copy your list:',txt));
 };
 document.getElementById('toBook').onclick=()=>showTab('book');
-document.getElementById('resetBtn').onclick=resetList;
-let tab='book',cartY=0;/* how far down the trolley you were */
+document.getElementById('resetBtn').onclick=clearSaved;
+let tab='book',cartY=0,peekFrom=null;/* how far down the trolley you were; the page you left to look at a step from the trolley */
 function showTab(t,{fromHash=false}={}){
-  const book=t==='book';if(book&&tab==='cart')cartY=window.scrollY;tab=book?'book':'cart';
+  const book=t==='book',moved=tab!==(book?'book':'cart');if(book&&moved)cartY=window.scrollY;tab=book?'book':'cart';
+  if(!book&&peekFrom!==null){pageIdx=peekFrom;peekFrom=null;renderPage()}
   document.getElementById('booklet').style.display=book?'block':'none';
   document.getElementById('cart').style.display=book?'none':'block';
   document.getElementById('tab-book').setAttribute('aria-selected',book);
   document.getElementById('tab-cart').setAttribute('aria-selected',!book);
-  if(!book)renderCart();else if(PAGES[pageIdx]==='cover')renderPage();
+  if(!book)renderCart();else if(showsSaved())renderPage();
   if(!fromHash)setHash(book?pageToHash(pageIdx):'#/trolley');
-  window.scrollTo({top:book?0:cartY});
+  window.scrollTo({top:!book&&moved?cartY:0});
 }
 document.getElementById('tab-book').onclick=()=>showTab('book');
 document.getElementById('tab-cart').onclick=()=>showTab('cart');
@@ -1538,8 +1546,8 @@ function setHash(h){if(location.hash!==h)location.hash=h}
 function applyHash(){
   const r=hashToRoute(location.hash||'');if(!r)return;
   if(r.tab==='cart'){if(tab!=='cart')showTab('cart',{fromHash:true});return}
-  if(tab!=='book')showTab('book',{fromHash:true});
-  if(r.page!==pageIdx){pageIdx=r.page;keepPlace();renderPage();window.scrollTo({top:0})}
+  const peek=tab!=='book';if(peek)showTab('book',{fromHash:true});
+  if(r.page!==pageIdx){peekFrom=peek?pageIdx:null;pageIdx=r.page;if(!peek)keepPlace();renderPage();window.scrollTo({top:0})}
 }
 function copyStepLink(){const url=location.href.split('#')[0]+pageToHash(pageIdx);
   (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast('Link copied'),()=>prompt('Copy this link:',url))}

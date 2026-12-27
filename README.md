@@ -12,7 +12,7 @@ It's a single self-contained `index.html`: 44 illustrated steps with isometric d
 
 The parts come to about **$634 AUD** at listed prices on 8 November 2026, plus delivery for one small online bolt order, inside a $650 budget. Bunnings doesn't sell the aluminium tube, flat bar or axle rod, so the metal comes from a metal supplier that cuts it to length. Bunnings only sells stainless M8 x 75 bolts in 2-packs, so the bolts and axle washers come from an online fastener shop. Everything else is from Bunnings. The trolley has a budget meter, and you can type in real prices as you get quotes. Its money-saving ideas can take about $150 off. Tools and drill bits aren't included.
 
-Ticks, prices, quantities, your budget and the step you're up to are saved in your own browser (`localStorage`), so another phone won't have them. Ticks on the final check in step 44 only last for the day, so a later check starts blank.
+Ticks, prices, quantities, your budget and the step you're up to are saved in your own browser (`localStorage`), so another phone won't have them. Ticks on the final check in step 44 are dropped at the end of the day.
 
 ## Before you build
 
