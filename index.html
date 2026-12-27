@@ -1265,7 +1265,7 @@ function pStep(i){
     ${stepAnimates(i,main)?`<div class="player noprint" style="--c:${stCol}"><button class="animbtn" id="animbtn" onclick="toggleAnim()">${animLabel()}</button><input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="Animation position" oninput="scrubTo(this.value/1000)" onpointerdown="SCRUBBING=true" onpointerup="SCRUBBING=false" onpointercancel="SCRUBBING=false" onlostpointercapture="SCRUBBING=false" onblur="SCRUBBING=false"></div>
     <div class="phases noprint">${(s.st===0?['Mark','Cut','Apart']:s.st===1?['Line up','Drill','Done']:['Parts','Fit','Done']).map(t=>`<span>${t}</span>`).join('')}</div>`:''}
     <p class="caption">${s.cap}</p>
-    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">These ticks are kept until the end of today. Untick them before you check again.</p>`:''}
+    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">${canSave?'These ticks are kept until the end of today. ':''}Untick them before you check again.</p>`:''}
     ${s.tip?`<div class="tip"><span class="bang">!</span><span>${s.tip}</span></div>`:''}
   </div></div>`;
 }
@@ -1454,7 +1454,8 @@ function tickCheck(i,j,on){let old;change(()=>{old=dropOldTicks();ticked[on?'add
 const showsSaved=()=>PAGES[pageIdx]==='cover'||!!STEPS[+PAGES[pageIdx].slice(1)]?.checks;
 function refresh(){
   if(document.activeElement?.matches('.priceedit,#bInput'))return;/* don't wipe a half-typed number */
-  const old=dropOldTicks(),d=load();if(d)renderCart();if((d||old)&&showsSaved())renderPage();
+  const was=[...ticked].join();dropOldTicks();const d=load();if(d)renderCart();
+  if(PAGES[pageIdx]==='cover'?d:showsSaved()&&[...ticked].join()!==was)renderPage();
 }
 ['storage','pageshow','focus'].forEach(e=>window.addEventListener(e,refresh));setInterval(refresh,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
@@ -1547,7 +1548,7 @@ function applyHash(){
   const r=hashToRoute(location.hash||'');if(!r)return;
   if(r.tab==='cart'){if(tab!=='cart')showTab('cart',{fromHash:true});return}
   const peek=tab!=='book';if(peek)showTab('book',{fromHash:true});
-  if(r.page!==pageIdx){peekFrom=peek?pageIdx:null;pageIdx=r.page;if(!peek)keepPlace();renderPage();window.scrollTo({top:0})}
+  if(r.page!==pageIdx){peekFrom=peek&&PAGES[r.page]!=='s'+place?pageIdx:null;pageIdx=r.page;if(!peek)keepPlace();renderPage();window.scrollTo({top:0})}
 }
 function copyStepLink(){const url=location.href.split('#')[0]+pageToHash(pageIdx);
   (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast('Link copied'),()=>prompt('Copy this link:',url))}
