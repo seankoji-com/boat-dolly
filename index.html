@@ -213,6 +213,7 @@ table.lt th{background:var(--yellow)}
 .st.budget{background:#1a9c4a}
 .cta{display:block;width:100%;border:0;background:var(--bun-red);color:#fff;font-weight:800;font-size:16px;padding:14px;border-radius:999px;margin-top:14px}
 .cta.sec{background:#fff;color:var(--bun-green);border:2px solid var(--bun-green);font-size:14px;padding:11px;margin-top:8px}
+.clearlist{display:block;margin:10px auto 0;padding:12px;border:0;background:none;color:var(--muted);font-size:14px;text-decoration:underline}
 .disclaimer{font-size:11.5px;color:var(--muted);margin-top:12px;line-height:1.4}
 .changes{background:#fff;border:1px solid #e3e3df;border-left:5px solid #f39200;border-radius:6px;padding:12px 14px;margin:10px 0 4px;font-size:13.5px;line-height:1.45}
 .changes b{color:var(--bun-green)}
@@ -291,6 +292,8 @@ table.lt th{background:var(--yellow)}
       </div>
       <button class="cta" id="copyBtn">Copy shopping list</button>
       <button class="cta sec" id="toBook">Back to build booklet</button>
+      <button class="clearlist noprint" id="resetBtn">Clear everything saved here</button>
+      <p id="resetError" role="alert" hidden></p>
       <p class="disclaimer">Prices are from the linked listings on 8 November 2026, in AUD including GST, and they change. Type the real price into any item to update the total. Tools and drill bits are not included. Check stock with each store before you go.</p>
     </aside>
   </div>
@@ -1203,7 +1206,7 @@ function pCover(){return `<div class="cover"><div>
   <h1>Boat<br>Dolly</h1>
   <p class="sub" style="max-width:420px">Build a trolley for wheeling a small boat down to the water.</p>
   <div class="facts"><div class="fact"><small>Steps</small>${STEPS.length}</div><div class="fact"><small>Builders</small>2</div><div class="fact"><small>Time</small>About 2 days</div><div class="fact"><small>Parts cost</small>About $${Math.round(estTotal())}</div></div>
-  <button class="btn y" onclick="go(1)">Start ›</button><button class="btn o" onclick="showTab('cart')">Shopping trolley</button>
+  ${place>=0?`<button class="btn y" onclick="go(PAGES.indexOf('s'+place))">Carry on from step ${place+1} ›</button><button class="btn o" onclick="go(1)">Start from the beginning</button>`:'<button class="btn y" onclick="go(1)">Start ›</button>'}<button class="btn o" onclick="showTab('cart')">Shopping trolley${pickCount()[0]?` · ${pickCount().join(' of ')} picked`:''}</button>
 </div><div class="art">${fullModel()}</div></div>`}
 
 function pStart(){return `<h2 class="pt">Before you start</h2><p class="sub">Read this page with your grown-up.</p>
@@ -1241,6 +1244,7 @@ function stepAnimates(i,main){if(ANIM_ON)return /<animate/.test(main);
   if(!(i in HAS_ANIM)){ANIM_ON=true;try{HAS_ANIM[i]=/<animate/.test(stepMain(STEPS[i]).main)}finally{ANIM_ON=false}}
   return HAS_ANIM[i]}
 function pStep(i){
+  if(STEPS[i].checks)dropOldTicks();
   const s=STEPS[i],[stName,stCol]=STAGES[s.st];
   let mini='',inset='';
   const {main,v}=stepMain(s);
@@ -1262,7 +1266,7 @@ function pStep(i){
     ${stepAnimates(i,main)?`<div class="player noprint" style="--c:${stCol}"><button class="animbtn" id="animbtn" onclick="toggleAnim()">${animLabel()}</button><input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="Animation position" oninput="scrubTo(this.value/1000)" onpointerdown="SCRUBBING=true" onpointerup="SCRUBBING=false" onpointercancel="SCRUBBING=false" onlostpointercapture="SCRUBBING=false" onblur="SCRUBBING=false"></div>
     <div class="phases noprint">${(s.st===0?['Mark','Cut','Apart']:s.st===1?['Line up','Drill','Done']:['Parts','Fit','Done']).map(t=>`<span>${t}</span>`).join('')}</div>`:''}
     <p class="caption">${s.cap}</p>
-    ${s.checks?`<ul class="checks">${s.checks.map(c=>`<li><label><input type="checkbox"> ${c}</label></li>`).join('')}</ul>`:''}
+    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">${canSave?'These ticks are kept until the end of today. ':"This browser isn't saving changes to these ticks. "}Untick them before you check again.</p>`:''}
     ${s.tip?`<div class="tip"><span class="bang">!</span><span>${s.tip}</span></div>`:''}
   </div></div>`;
 }
@@ -1367,7 +1371,7 @@ const NAV_SHORT=['Cut','Drill','Axle','Layout','Bolt','Wheels','Cradle'];
 const NAV_GROUPS=[['Start','#5d6872',p=>['cover','start','parts'].includes(p)],
   ...STAGES.map(([,c],k)=>[NAV_SHORT[k],c,p=>/^s\d+$/.test(p)&&STEPS[+p.slice(1)].st===k]),
   ['After','#0d5257',p=>['loading','test','templates','done','grownups'].includes(p)]];
-function go(i){pageIdx=Math.max(0,Math.min(PAGES.length-1,i));renderPage();setHash(pageToHash(pageIdx));window.scrollTo({top:0,behavior:'smooth'})}
+function go(i){pageIdx=Math.max(0,Math.min(PAGES.length-1,i));peekFrom=null;keepPlace();renderPage();setHash(pageToHash(pageIdx));window.scrollTo({top:0,behavior:'smooth'})}
 function goTpl(){showTab('book');go(PAGES.indexOf('templates'))}
 document.getElementById('prev').onclick=()=>go(pageIdx-1);
 document.getElementById('next').onclick=()=>go(pageIdx+1);
@@ -1407,10 +1411,60 @@ const SAVE_TIPS=[
   ['Second-hand wheels','Trolley wheels turn up cheap online. Check the bore is 20 mm and the hub is no wider than about 90 mm.'],
   ['Skip the glue','Staple the carpet under each block with a staple gun instead. Saves $10.'],
 ];
-const cart={};Object.entries(SHOP).forEach(([r,p])=>cart[r]={qty:p.qty,price:p.price,picked:false});
+const cart={};
 let storeMode=false;
 const money=n=>'$'+n.toFixed(2);
-let budget=BUDGET_DEFAULT;document.getElementById('bInput').value=BUDGET_DEFAULT;
+let budget;
+const pickCount=()=>{const live=Object.values(cart).filter(c=>c.qty>0);return[live.filter(c=>c.picked).length,live.length]};
+function listDefaults(){Object.entries(SHOP).forEach(([r,p])=>cart[r]={qty:p.qty,price:p.price,picked:false});budget=BUDGET_DEFAULT}
+listDefaults();
+
+/* ---------- saved progress, kept in this browser ----------
+   Only what the reader changed is saved, so new listed prices still reach everyone else.
+   Every change re-reads the save first, so a second tab left open can't undo ticks or prices. */
+const SAVE_KEY='boat-dolly';
+let canSave=true,savedRaw=null,place=-1;/* place = index of the last step read, -1 for none */
+/* final-check lines, by their words, so a reworded check starts unticked. They last one day: an old tick must not pass for a new check */
+const ticked=new Set(),today=()=>new Date().toDateString();let tickDay=today();
+function dropOldTicks(){const old=tickDay!==today();if(old){ticked.clear();tickDay=today()}return old}
+try{localStorage.setItem(SAVE_KEY+'-test','1');localStorage.removeItem(SAVE_KEY+'-test')}catch(e){canSave=false}
+function load(){
+  if(!canSave)return null;
+  let raw,d;try{raw=localStorage.getItem(SAVE_KEY)}catch(e){canSave=false;return null}
+  if(raw===savedRaw)return null;
+  savedRaw=raw;try{d=JSON.parse(raw)||{}}catch(e){d={}}
+  const num=v=>typeof v==='number'&&isFinite(v)&&v>=0,items=d.items||{};
+  listDefaults();
+  Object.keys(cart).forEach(r=>{const c=cart[r],v=items[r];if(!v)return;c.picked=v.picked===true;if(num(v.price))c.price=v.price;if(Number.isInteger(v.qty)&&v.qty>=0)c.qty=v.qty});
+  if(num(d.budget))budget=d.budget;
+  ticked.clear();tickDay=today();if(d.checkDay===tickDay&&Array.isArray(d.checks))d.checks.forEach(t=>ticked.add(t));
+  place=Number.isInteger(d.step)&&STEPS[d.step]?d.step:-1;
+  return d;
+}
+function save(){
+  if(!canSave)return;
+  const items={};
+  Object.entries(cart).forEach(([r,c])=>{const p=SHOP[r],v={};if(c.picked)v.picked=true;if(c.qty!==p.qty)v.qty=c.qty;if(c.price!==p.price)v.price=c.price;if(Object.keys(v).length)items[r]=v});
+  const raw=JSON.stringify({items,budget:budget===BUDGET_DEFAULT?undefined:budget,storeMode,checkDay:tickDay,checks:[...ticked],step:place<0?undefined:place});
+  try{localStorage.setItem(SAVE_KEY,raw);savedRaw=raw}catch(e){canSave=false}
+}
+function change(f){load();f();save()}
+function keepPlace(){const m=/^s(\d+)$/.exec(PAGES[pageIdx]);if(m)change(()=>{place=+m[1]})}
+function tickCheck(i,j,on){
+  const saving=canSave;let old;
+  change(()=>{old=dropOldTicks();ticked[on?'add':'delete'](STEPS[i].checks[j])});
+  if(old||saving!==canSave)renderPage();
+}
+/* another tab changed something, or a phone woke this one up */
+const showsSaved=()=>PAGES[pageIdx]==='cover'||!!STEPS[+PAGES[pageIdx].slice(1)]?.checks;
+function refresh(){
+  if(document.activeElement?.matches('.priceedit,#bInput'))return;/* don't wipe a half-typed number */
+  const saving=canSave,was=[...ticked].join();dropOldTicks();const d=load();
+  if(d||saving!==canSave)renderCart();
+  if(PAGES[pageIdx]==='cover'?d:showsSaved()&&(saving!==canSave||[...ticked].join()!==was))renderPage();
+}
+['storage','pageshow','focus'].forEach(e=>window.addEventListener(e,refresh));setInterval(refresh,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 const stepsUsing=letters=>STEPS.map((s,i)=>s.parts.some(([k])=>letters.includes(PART[k].b))?i:-1).filter(i=>i>=0);
 const lineTotal=r=>cart[r].qty*cart[r].price;
 const estTotal=()=>Object.keys(cart).reduce((a,r)=>a+lineTotal(r),0);
@@ -1428,11 +1482,12 @@ function itemHTML(ref,p){
       ${p.why?`<div class="flag">${p.why}</div>`:''}</div>${ctl}</div>`;
 }
 function renderCart(){
-  document.getElementById('items').innerHTML=`<p class="buynote">Prices come from the linked listings on 8 November 2026. They change, so type in what you actually pay.</p>`+Object.entries(STORES).map(([k,[nm,note]])=>{const rs=Object.entries(SHOP).filter(([,p])=>p.store===k);
+  document.getElementById('items').innerHTML=`<p class="buynote">Prices come from the linked listings on 8 November 2026. They change, so type in what you actually pay.</p><p class="buynote noprint">${canSave?'<b>Your list, budget and place in the steps are saved in this browser.</b> Safari may clear them if you stay away for a week, so copy the list to keep a record.':"<b>This browser isn't saving your list.</b> Copy it before you close the page."}</p>`+Object.entries(STORES).map(([k,[nm,note]])=>{const rs=Object.entries(SHOP).filter(([,p])=>p.store===k);
     return `<h2 class="storeh">${nm}${note?` <small>${note}</small>`:''}<span class="stot">${money(rs.reduce((a,[r])=>a+lineTotal(r),0))}</span></h2>`+rs.map(([r,p])=>itemHTML(r,p)).join('')}).join('')+
     `<div class="save"><h3>Need more room in the budget?</h3><ul>${SAVE_TIPS.map(([h,t])=>`<li><b>${h}.</b> ${t}</li>`).join('')}</ul></div>`;
   const live=Object.entries(cart).filter(([,c])=>c.qty>0);
-  const units=live.reduce((a,[,c])=>a+c.qty,0),total=live.reduce((a,[,c])=>a+c.qty*c.price,0),picked=live.filter(([,c])=>c.picked).length;
+  const units=live.reduce((a,[,c])=>a+c.qty,0),total=live.reduce((a,[,c])=>a+c.qty*c.price,0),[picked]=pickCount();
+  document.getElementById('bInput').value=budget;
   document.getElementById('sLines').textContent=live.length;
   document.getElementById('sUnits').textContent=units;
   document.getElementById('sPicked').textContent=`${picked} / ${live.length}`;
@@ -1446,30 +1501,59 @@ function renderCart(){
   document.getElementById('bLeftLab').textContent=left>=0?'Left over':'Over budget';
   document.getElementById('bNote').textContent=left>=0?budget>0?`${Math.round(pct*100)}% of the budget. Keep the rest for price changes.`:'Set a budget above $0 to track spending.':'Try the money-saving ideas under the list.';
 }
-function setBudget(v){budget=Math.max(0,parseFloat(v)||0);renderCart()}
-function setQty(r,d){cart[r].qty=Math.max(0,cart[r].qty+d);renderCart()}
-function setPrice(r,v){cart[r].price=Math.max(0,parseFloat(v)||0);renderCart()}
-function pick(r,v){cart[r].picked=v;renderCart()}
-function jump(i){showTab('book');go(PAGES.indexOf('s'+i))}
+/* an empty or impossible number goes back to the starting value: saving $0 would quietly hide a cost */
+const numOr=(v,d)=>{const n=parseFloat(v);return n>=0&&isFinite(n)?n:d};
+function setBudget(v){change(()=>{budget=numOr(v,BUDGET_DEFAULT)});renderCart()}
+function setQty(r,d){change(()=>{cart[r].qty=Math.max(0,cart[r].qty+d)});renderCart()}
+function setPrice(r,v){change(()=>{cart[r].price=numOr(v,SHOP[r].price)});renderCart()}
+function pick(r,v){change(()=>{cart[r].picked=v});renderCart()}
+function clearSaved(){
+  if(!confirm('Clear all your ticks, prices, quantities, budget and place in the steps?'))return;
+  /* Quota can block writes while still allowing removal. */
+  const error=document.getElementById('resetError');
+  try{
+    localStorage.removeItem(SAVE_KEY);
+    savedRaw=null;
+    error.hidden=true;
+  }catch(e){
+    canSave=false;
+    error.textContent="Cleared this page only. This browser couldn't remove saved progress. Old ticks and prices may return when you reload.";
+    error.hidden=false;
+  }
+  listDefaults();ticked.clear();place=-1;pageIdx=0;storeMode=false;peekFrom=null;
+  /* Keep the reset result visible in the trolley, including any removal warning. */
+  history.replaceState(null,'','#/trolley');
+  showMode();renderPage();renderCart();
+  if(error.hidden)toast('All cleared');
+}
+/* a look at a step from the trolley: Back returns to the trolley, and the saved step stays put */
+function jump(i){
+  peekFrom=pageIdx;pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book',{fromHash:true});
+  /* Only this history entry is a peek. A copied step link still saves its place. */
+  history.pushState({peekFrom,cartY},'',pageToHash(pageIdx));
+}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1600)}
-function setMode(v){storeMode=v;document.getElementById('m-store').classList.toggle('on',v);document.getElementById('m-shop').classList.toggle('on',!v);renderCart()}
+function showMode(){document.getElementById('m-store').classList.toggle('on',storeMode);document.getElementById('m-shop').classList.toggle('on',!storeMode)}
+function setMode(v){change(()=>{storeMode=v});showMode();renderCart()}
 document.getElementById('m-shop').onclick=()=>setMode(false);
 document.getElementById('m-store').onclick=()=>setMode(true);
 document.getElementById('copyBtn').onclick=()=>{
-  const txt='Boat Dolly: shopping list\n'+Object.entries(STORES).map(([k,[nm]])=>`\n${nm}\n`+Object.entries(cart).filter(([r,c])=>SHOP[r].store===k&&c.qty>0).map(([r,c])=>`[ ] ${r}  ${c.qty} x ${SHOP[r].name} (${SHOP[r].size})  ~${money(c.qty*c.price)}`+(SHOP[r].buy?`\n      ${SHOP[r].buy[0].url}`:'')).join('\n')).join('\n')+`\n\nEst. total ${document.getElementById('sTotal').textContent} of a ${money(budget)} budget (listed prices, 8 Nov 2026)`;
+  const txt='Boat Dolly: shopping list\n'+Object.entries(STORES).map(([k,[nm]])=>`\n${nm}\n`+Object.entries(cart).filter(([r,c])=>SHOP[r].store===k&&c.qty>0).map(([r,c])=>`[${c.picked?'x':' '}] ${r}  ${c.qty} x ${SHOP[r].name} (${SHOP[r].size})  ~${money(c.qty*c.price)}`+(SHOP[r].buy?`\n      ${SHOP[r].buy[0].url}`:'')).join('\n')).join('\n')+`\n\nEst. total ${document.getElementById('sTotal').textContent} of a ${money(budget)} budget (listed prices, 8 Nov 2026)`;
   (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('List copied'),()=>prompt('Copy your list:',txt));
 };
 document.getElementById('toBook').onclick=()=>showTab('book');
-let tab='book';
+document.getElementById('resetBtn').onclick=clearSaved;
+let tab='book',cartY=0,peekFrom=null;/* how far down the trolley you were; the page you left to look at a step from the trolley */
 function showTab(t,{fromHash=false}={}){
-  const book=t==='book';tab=book?'book':'cart';
+  const book=t==='book',moved=tab!==(book?'book':'cart');if(book&&moved)cartY=window.scrollY;tab=book?'book':'cart';
+  if(!book&&peekFrom!==null){pageIdx=peekFrom;peekFrom=null;renderPage()}
   document.getElementById('booklet').style.display=book?'block':'none';
   document.getElementById('cart').style.display=book?'none':'block';
   document.getElementById('tab-book').setAttribute('aria-selected',book);
   document.getElementById('tab-cart').setAttribute('aria-selected',!book);
-  if(!book)renderCart();
+  if(!book)renderCart();else if(showsSaved())renderPage();
   if(!fromHash)setHash(book?pageToHash(pageIdx):'#/trolley');
-  window.scrollTo({top:0});
+  window.scrollTo({top:!book&&moved?cartY:0});
 }
 document.getElementById('tab-book').onclick=()=>showTab('book');
 document.getElementById('tab-cart').onclick=()=>showTab('cart');
@@ -1485,17 +1569,35 @@ function hashToRoute(h){
   return null;
 }
 function setHash(h){if(location.hash!==h)location.hash=h}
+function restorePreview(page){
+  const state=history.state;
+  peekFrom=null;
+  if(!/^s\d+$/.test(PAGES[page])||!Number.isInteger(state?.peekFrom)||!PAGES[state.peekFrom])return false;
+  peekFrom=state.peekFrom;
+  cartY=Number.isFinite(state.cartY)&&state.cartY>=0?state.cartY:0;
+  return true;
+}
 function applyHash(){
   const r=hashToRoute(location.hash||'');if(!r)return;
   if(r.tab==='cart'){if(tab!=='cart')showTab('cart',{fromHash:true});return}
-  if(tab!=='book')showTab('book',{fromHash:true});
-  if(r.page!==pageIdx){pageIdx=r.page;renderPage();window.scrollTo({top:0})}
+  const fromCart=tab==='cart';if(fromCart)showTab('book',{fromHash:true});
+  /* The preview can be the same step as the saved place or the current page. */
+  const preview=restorePreview(r.page);
+  if(r.page!==pageIdx){
+    pageIdx=r.page;
+    if(!preview&&!fromCart)keepPlace();
+    renderPage();window.scrollTo({top:0});
+  }
 }
 function copyStepLink(){const url=location.href.split('#')[0]+pageToHash(pageIdx);
   (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast('Link copied'),()=>prompt('Copy this link:',url))}
 window.addEventListener('hashchange',applyHash);
 const start=hashToRoute(location.hash||'');
-if(start&&start.tab==='book')pageIdx=start.page;
+storeMode=load()?.storeMode===true;showMode();
+if(start&&start.tab==='book'){
+  pageIdx=start.page;
+  if(!restorePreview(pageIdx))keepPlace();
+}
 renderPage();renderCart();
 if(start&&start.tab==='cart')showTab('cart',{fromHash:true});
 </script>

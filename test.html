@@ -1,0 +1,123 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Booklet browser regression test</title>
+<pre id="result">Running…</pre>
+<iframe width="960" height="600" title="Booklet under test"></iframe>
+<script>
+// Serve the repo on a fresh localhost port and open /test.html in a new tab.
+const frame=document.querySelector('iframe'),result=document.querySelector('#result');
+const w=frame.contentWindow,query=s=>w.document.querySelector(s);
+const saved=()=>JSON.parse(localStorage.getItem('boat-dolly'));
+function check(ok,label){if(!ok)throw Error(label)}
+async function until(test,label){
+  for(let i=0;i<100;i++){
+    await new Promise(resolve=>setTimeout(resolve,30));
+    if(test())return;
+  }
+  throw Error(label);
+}
+async function reload(){
+  const before=w.document;
+  w.location.reload();
+  await until(()=>w.document!==before&&w.document.readyState==='complete','reload');
+}
+const trolley=()=>w.location.hash==='#/trolley'&&w.history.state?.peekFrom==null&&query('#cart').style.display==='block';
+const book=hash=>w.location.hash===hash&&query('#page').getClientRects().length>0;
+async function previewFromScroll(){
+  w.scrollTo(0,950);
+  let stable=0;
+  await until(()=>{
+    stable=w.scrollY===950?stable+1:0;
+    return stable===2;
+  },'trolley scroll settled at 950px before preview');
+  query('.used a').click();
+}
+async function previewReturn(title,hash,reloadPreview){
+  query('[title="Step 1"]').click();
+  await until(()=>book('#/step/1')&&saved()?.step===0,'save step 1');
+  query('[title="'+title+'"]').click();
+  await until(()=>book(hash),'open '+title);
+  query('#tab-cart').click();
+  await until(trolley,'trolley from '+title);
+  await previewFromScroll();
+  await until(()=>book('#/step/1'),'preview saved step');
+  const origin=w.history.state.peekFrom;
+  w.history.back();
+  await until(()=>trolley()&&w.scrollY===950,'first Back');
+  w.history.forward();
+  await until(()=>book('#/step/1'),'Forward');
+  if(reloadPreview)await reload();
+  check(book('#/step/1')&&w.history.state?.peekFrom===origin&&saved()?.step===0,'preview state');
+  w.history.back();
+  await until(()=>trolley()&&w.scrollY===950,'second Back');
+  query('#toBook').click();
+  await until(()=>book(hash)&&query('#dots .on').title===title,'return to '+title);
+  check(saved()?.step===0,'saved step changed');
+  result.textContent+='\nPassed return to '+title+(reloadPreview?' after reload':'');
+}
+async function run(){
+  check(['localhost','127.0.0.1'].includes(location.hostname)&&localStorage.length===0,'Use a fresh localhost origin');
+  frame.src='index.html#/step/12';
+  await until(()=>query('#tab-cart')&&saved()?.step===11,'initial link');
+  for(const reloadPreview of [false,true]){
+    await previewReturn('Cover','#/cover',reloadPreview);
+    await previewReturn('All the parts','#/parts',reloadPreview);
+    await previewReturn('Step 1','#/step/1',reloadPreview);
+  }
+  query('#tab-cart').click();
+  await until(trolley,'open trolley before preview');
+  query('.used a').click();
+  await until(()=>book('#/step/1'),'preview before moving on');
+  query('#next').click();
+  await until(()=>book('#/step/2')&&saved()?.step===1,'move on to step 2');
+  w.history.back();
+  await until(()=>book('#/step/1')&&query('#dots .on').title==='Step 1','Back to preview');
+  check(saved()?.step===1,'Back to preview overwrote step 2');
+  result.textContent+='\nPassed Back from step 2';
+  query('[title="Step 12"]').click();
+  await until(()=>saved()?.step===11,'restore step 12');
+  for(const blocked of [false,true]){
+    for(const preview of [false,true]){
+      if(trolley()){
+        query('#toBook').click();
+        await until(()=>w.location.hash==='#/cover','cover after reload');
+        query('[title="Step 12"]').click();
+        await until(()=>saved()?.step===11,'saved step');
+      }
+      query('#tab-cart').click();
+      await until(trolley,'open trolley');
+      if(preview){
+        await previewFromScroll();
+        const peek=()=>w.location.hash==='#/step/1'&&Number.isInteger(w.history.state?.peekFrom);
+        await until(peek,'preview');
+        for(let i=0;i<3;i++){
+          if(i===2)await reload();
+          check(peek()&&saved().step===11,'preview changed saved place');
+          w.history.back();
+          await until(()=>trolley()&&w.scrollY===950,'Back to trolley at 950px, pass '+i);
+          if(i<2){
+            w.history.forward();
+            await until(()=>peek()&&query('#booklet').style.display==='block','Forward to preview');
+          }
+        }
+      }
+      w.confirm=()=>true;
+      // A stale cover preview has index zero, which must not pass a truthiness check.
+      if(preview)w.history.replaceState({peekFrom:0},'','#trolley');
+      if(blocked)w.Storage.prototype.removeItem=()=>{throw new DOMException('Blocked','SecurityError')};
+      query('#resetBtn').click();
+      check(trolley()&&w.history.state===null&&query('#resetError').hidden===!blocked,'clear route or warning');
+      check(query('#dots .on').title==='Cover'&&(blocked||saved()===null),'clear booklet');
+      await reload();
+      check(trolley()&&(blocked?saved()?.step===11:saved()===null),'clear then reload');
+      if(blocked){
+        w.confirm=()=>true;
+        query('#resetBtn').click();
+      }
+      result.textContent+='\nPassed '+(preview?'preview':'step')+' with removal '+(blocked?'blocked':'allowed');
+    }
+  }
+  result.textContent+='\nPASS';
+}
+run().catch(error=>{result.textContent+='\nFAIL '+error.message});
+</script>
