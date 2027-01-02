@@ -293,6 +293,7 @@ table.lt th{background:var(--yellow)}
       <button class="cta" id="copyBtn">Copy shopping list</button>
       <button class="cta sec" id="toBook">Back to build booklet</button>
       <button class="clearlist noprint" id="resetBtn">Clear everything saved here</button>
+      <p id="resetError" role="alert" hidden></p>
       <p class="disclaimer">Prices are from the linked listings on 8 November 2026, in AUD including GST, and they change. Type the real price into any item to update the total. Tools and drill bits are not included. Check stock with each store before you go.</p>
     </aside>
   </div>
@@ -1265,7 +1266,7 @@ function pStep(i){
     ${stepAnimates(i,main)?`<div class="player noprint" style="--c:${stCol}"><button class="animbtn" id="animbtn" onclick="toggleAnim()">${animLabel()}</button><input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="Animation position" oninput="scrubTo(this.value/1000)" onpointerdown="SCRUBBING=true" onpointerup="SCRUBBING=false" onpointercancel="SCRUBBING=false" onlostpointercapture="SCRUBBING=false" onblur="SCRUBBING=false"></div>
     <div class="phases noprint">${(s.st===0?['Mark','Cut','Apart']:s.st===1?['Line up','Drill','Done']:['Parts','Fit','Done']).map(t=>`<span>${t}</span>`).join('')}</div>`:''}
     <p class="caption">${s.cap}</p>
-    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">${canSave?'These ticks are kept until the end of today. ':''}Untick them before you check again.</p>`:''}
+    ${s.checks?`<ul class="checks">${s.checks.map((c,j)=>`<li><label><input type="checkbox" ${ticked.has(c)?'checked':''} onchange="tickCheck(${i},${j},this.checked)"> ${c}</label></li>`).join('')}</ul><p class="sub noprint" style="margin:10px 4px 0">${canSave?'These ticks are kept until the end of today. ':"This browser isn't saving changes to these ticks. "}Untick them before you check again.</p>`:''}
     ${s.tip?`<div class="tip"><span class="bang">!</span><span>${s.tip}</span></div>`:''}
   </div></div>`;
 }
@@ -1449,13 +1450,18 @@ function save(){
 }
 function change(f){load();f();save()}
 function keepPlace(){const m=/^s(\d+)$/.exec(PAGES[pageIdx]);if(m)change(()=>{place=+m[1]})}
-function tickCheck(i,j,on){let old;change(()=>{old=dropOldTicks();ticked[on?'add':'delete'](STEPS[i].checks[j])});if(old)renderPage()}
+function tickCheck(i,j,on){
+  const saving=canSave;let old;
+  change(()=>{old=dropOldTicks();ticked[on?'add':'delete'](STEPS[i].checks[j])});
+  if(old||saving!==canSave)renderPage();
+}
 /* another tab changed something, or a phone woke this one up */
 const showsSaved=()=>PAGES[pageIdx]==='cover'||!!STEPS[+PAGES[pageIdx].slice(1)]?.checks;
 function refresh(){
   if(document.activeElement?.matches('.priceedit,#bInput'))return;/* don't wipe a half-typed number */
-  const was=[...ticked].join();dropOldTicks();const d=load();if(d)renderCart();
-  if(PAGES[pageIdx]==='cover'?d:showsSaved()&&[...ticked].join()!==was)renderPage();
+  const saving=canSave,was=[...ticked].join();dropOldTicks();const d=load();
+  if(d||saving!==canSave)renderCart();
+  if(PAGES[pageIdx]==='cover'?d:showsSaved()&&(saving!==canSave||[...ticked].join()!==was))renderPage();
 }
 ['storage','pageshow','focus'].forEach(e=>window.addEventListener(e,refresh));setInterval(refresh,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
@@ -1503,10 +1509,27 @@ function setPrice(r,v){change(()=>{cart[r].price=numOr(v,SHOP[r].price)});render
 function pick(r,v){change(()=>{cart[r].picked=v});renderCart()}
 function clearSaved(){
   if(!confirm('Clear all your ticks, prices, quantities, budget and place in the steps?'))return;
-  listDefaults();ticked.clear();place=-1;pageIdx=0;storeMode=false;save();showMode();renderPage();renderCart();toast('All cleared');
+  /* Quota can block writes while still allowing removal. */
+  const error=document.getElementById('resetError');
+  try{
+    localStorage.removeItem(SAVE_KEY);
+    savedRaw=null;
+    error.hidden=true;
+  }catch(e){
+    canSave=false;
+    error.textContent="Cleared this page only. This browser couldn't remove saved progress. Old ticks and prices may return when you reload.";
+    error.hidden=false;
+  }
+  listDefaults();ticked.clear();place=-1;pageIdx=0;storeMode=false;
+  showMode();renderPage();renderCart();
+  if(error.hidden)toast('All cleared');
 }
 /* a look at a step from the trolley: Back returns to the trolley, and the saved step stays put */
-function jump(i){peekFrom=pageIdx;pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book')}
+function jump(i){
+  peekFrom=pageIdx;pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book');
+  /* Only this history entry is a peek. A copied step link still saves its place. */
+  history.replaceState({peekFrom},'');
+}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1600)}
 function showMode(){document.getElementById('m-store').classList.toggle('on',storeMode);document.getElementById('m-shop').classList.toggle('on',!storeMode)}
 function setMode(v){change(()=>{storeMode=v});showMode();renderCart()}
@@ -1554,8 +1577,12 @@ function copyStepLink(){const url=location.href.split('#')[0]+pageToHash(pageIdx
   (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast('Link copied'),()=>prompt('Copy this link:',url))}
 window.addEventListener('hashchange',applyHash);
 const start=hashToRoute(location.hash||'');
-if(start&&start.tab==='book')pageIdx=start.page;
 storeMode=load()?.storeMode===true;showMode();
+if(start&&start.tab==='book'){
+  pageIdx=start.page;
+  if(Number.isInteger(history.state?.peekFrom)&&PAGES[history.state.peekFrom])peekFrom=history.state.peekFrom;
+  else keepPlace();
+}
 renderPage();renderCart();
 if(start&&start.tab==='cart')showTab('cart',{fromHash:true});
 </script>
