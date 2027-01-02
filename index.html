@@ -1526,9 +1526,9 @@ function clearSaved(){
 }
 /* a look at a step from the trolley: Back returns to the trolley, and the saved step stays put */
 function jump(i){
-  peekFrom=pageIdx;pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book');
+  peekFrom=pageIdx;pageIdx=PAGES.indexOf('s'+i);renderPage();showTab('book',{fromHash:true});
   /* Only this history entry is a peek. A copied step link still saves its place. */
-  history.replaceState({peekFrom},'');
+  history.pushState({peekFrom,cartY},'',pageToHash(pageIdx));
 }
 function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1600)}
 function showMode(){document.getElementById('m-store').classList.toggle('on',storeMode);document.getElementById('m-shop').classList.toggle('on',!storeMode)}
@@ -1571,6 +1571,8 @@ function applyHash(){
   const r=hashToRoute(location.hash||'');if(!r)return;
   if(r.tab==='cart'){if(tab!=='cart')showTab('cart',{fromHash:true});return}
   const peek=tab!=='book';if(peek)showTab('book',{fromHash:true});
+  /* Forward can restore the preview's scroll position before hashchange runs. */
+  if(Number.isFinite(history.state?.cartY))cartY=history.state.cartY;
   if(r.page!==pageIdx){peekFrom=peek&&PAGES[r.page]!=='s'+place?pageIdx:null;pageIdx=r.page;if(!peek)keepPlace();renderPage();window.scrollTo({top:0})}
 }
 function copyStepLink(){const url=location.href.split('#')[0]+pageToHash(pageIdx);
@@ -1580,7 +1582,10 @@ const start=hashToRoute(location.hash||'');
 storeMode=load()?.storeMode===true;showMode();
 if(start&&start.tab==='book'){
   pageIdx=start.page;
-  if(Number.isInteger(history.state?.peekFrom)&&PAGES[history.state.peekFrom])peekFrom=history.state.peekFrom;
+  if(Number.isInteger(history.state?.peekFrom)&&PAGES[history.state.peekFrom]){
+    peekFrom=history.state.peekFrom;
+    cartY=history.state.cartY??0;
+  }
   else keepPlace();
 }
 renderPage();renderCart();

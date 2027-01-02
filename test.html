@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Booklet browser regression test</title>
+<pre id="result">Running…</pre>
+<iframe width="960" height="600" title="Booklet under test"></iframe>
+<script>
+// Serve the repo on a fresh localhost port and open /test.html in a new tab.
+const frame=document.querySelector('iframe'),result=document.querySelector('#result');
+const w=frame.contentWindow,query=s=>w.document.querySelector(s);
+const saved=()=>JSON.parse(localStorage.getItem('boat-dolly'));
+function check(ok,label){if(!ok)throw Error(label)}
+async function until(test,label){
+  for(let i=0;i<100;i++){
+    await new Promise(resolve=>setTimeout(resolve,30));
+    if(test())return;
+  }
+  throw Error(label);
+}
+async function reload(){
+  const before=w.document;
+  w.location.reload();
+  await until(()=>w.document!==before&&w.document.readyState==='complete','reload');
+}
+const trolley=()=>w.location.hash==='#/trolley'&&!w.history.state?.peekFrom&&query('#cart').style.display==='block';
+async function run(){
+  check(['localhost','127.0.0.1'].includes(location.hostname)&&localStorage.length===0,'Use a fresh localhost origin');
+  frame.src='index.html#/step/12';
+  await until(()=>query('#tab-cart')&&saved()?.step===11,'initial link');
+  for(const blocked of [false,true]){
+    for(const preview of [false,true]){
+      if(trolley()){
+        query('#toBook').click();
+        await until(()=>w.location.hash==='#/cover','cover after reload');
+        query('[title="Step 12"]').click();
+        await until(()=>saved()?.step===11,'saved step');
+      }
+      query('#tab-cart').click();
+      await until(trolley,'open trolley');
+      if(preview){
+        w.scrollTo(0,950);
+        query('.used a').click();
+        const peek=()=>w.location.hash==='#/step/1'&&Number.isInteger(w.history.state?.peekFrom);
+        await until(peek,'preview');
+        for(let i=0;i<3;i++){
+          if(i===2)await reload();
+          check(peek()&&saved().step===11,'preview changed saved place');
+          w.history.back();
+          await until(()=>trolley()&&w.scrollY===950,'Back to trolley at 950px, pass '+i);
+          if(i<2){
+            w.history.forward();
+            await until(()=>peek()&&query('#booklet').style.display==='block','Forward to preview');
+          }
+        }
+      }
+      w.confirm=()=>true;
+      if(blocked)w.Storage.prototype.removeItem=()=>{throw new DOMException('Blocked','SecurityError')};
+      query('#resetBtn').click();
+      check(trolley()&&query('#resetError').hidden===!blocked,'clear route or warning');
+      await reload();
+      check(trolley()&&(blocked?saved()?.step===11:saved()===null),'clear then reload');
+      if(blocked){
+        w.confirm=()=>true;
+        query('#resetBtn').click();
+      }
+      result.textContent+='\nPassed '+(preview?'preview':'step')+' with removal '+(blocked?'blocked':'allowed');
+    }
+  }
+  result.textContent+='\nPASS';
+}
+run().catch(error=>{result.textContent+='\nFAIL '+error.message});
+</script>
