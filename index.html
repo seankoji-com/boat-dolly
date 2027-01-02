@@ -1520,7 +1520,9 @@ function clearSaved(){
     error.textContent="Cleared this page only. This browser couldn't remove saved progress. Old ticks and prices may return when you reload.";
     error.hidden=false;
   }
-  listDefaults();ticked.clear();place=-1;pageIdx=0;storeMode=false;
+  listDefaults();ticked.clear();place=-1;pageIdx=0;storeMode=false;peekFrom=null;
+  /* Keep the reset result visible in the trolley, including any removal warning. */
+  history.replaceState(null,'','#/trolley');
   showMode();renderPage();renderCart();
   if(error.hidden)toast('All cleared');
 }
@@ -1567,13 +1569,25 @@ function hashToRoute(h){
   return null;
 }
 function setHash(h){if(location.hash!==h)location.hash=h}
+function restorePreview(page){
+  const state=history.state;
+  peekFrom=null;
+  if(!/^s\d+$/.test(PAGES[page])||!Number.isInteger(state?.peekFrom)||!PAGES[state.peekFrom])return false;
+  peekFrom=state.peekFrom;
+  cartY=Number.isFinite(state.cartY)&&state.cartY>=0?state.cartY:0;
+  return true;
+}
 function applyHash(){
   const r=hashToRoute(location.hash||'');if(!r)return;
   if(r.tab==='cart'){if(tab!=='cart')showTab('cart',{fromHash:true});return}
-  const peek=tab!=='book';if(peek)showTab('book',{fromHash:true});
-  /* Forward can restore the preview's scroll position before hashchange runs. */
-  if(Number.isFinite(history.state?.cartY))cartY=history.state.cartY;
-  if(r.page!==pageIdx){peekFrom=peek&&PAGES[r.page]!=='s'+place?pageIdx:null;pageIdx=r.page;if(!peek)keepPlace();renderPage();window.scrollTo({top:0})}
+  const fromCart=tab==='cart';if(fromCart)showTab('book',{fromHash:true});
+  /* The preview can be the same step as the saved place or the current page. */
+  const preview=restorePreview(r.page);
+  if(r.page!==pageIdx){
+    pageIdx=r.page;
+    if(!preview&&!fromCart)keepPlace();
+    renderPage();window.scrollTo({top:0});
+  }
 }
 function copyStepLink(){const url=location.href.split('#')[0]+pageToHash(pageIdx);
   (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>toast('Link copied'),()=>prompt('Copy this link:',url))}
@@ -1582,11 +1596,7 @@ const start=hashToRoute(location.hash||'');
 storeMode=load()?.storeMode===true;showMode();
 if(start&&start.tab==='book'){
   pageIdx=start.page;
-  if(Number.isInteger(history.state?.peekFrom)&&PAGES[history.state.peekFrom]){
-    peekFrom=history.state.peekFrom;
-    cartY=history.state.cartY??0;
-  }
-  else keepPlace();
+  if(!restorePreview(pageIdx))keepPlace();
 }
 renderPage();renderCart();
 if(start&&start.tab==='cart')showTab('cart',{fromHash:true});
