@@ -23,6 +23,15 @@ async function reload(){
 }
 const trolley=()=>w.location.hash==='#/trolley'&&w.history.state?.peekFrom==null&&query('#cart').style.display==='block';
 const book=hash=>w.location.hash===hash&&query('#page').getClientRects().length>0;
+async function previewFromScroll(){
+  w.scrollTo(0,950);
+  let stable=0;
+  await until(()=>{
+    stable=w.scrollY===950?stable+1:0;
+    return stable===2;
+  },'trolley scroll settled at 950px before preview');
+  query('.used a').click();
+}
 async function previewReturn(title,hash,reloadPreview){
   query('[title="Step 1"]').click();
   await until(()=>book('#/step/1')&&saved()?.step===0,'save step 1');
@@ -30,8 +39,7 @@ async function previewReturn(title,hash,reloadPreview){
   await until(()=>book(hash),'open '+title);
   query('#tab-cart').click();
   await until(trolley,'trolley from '+title);
-  w.scrollTo(0,950);
-  query('.used a').click();
+  await previewFromScroll();
   await until(()=>book('#/step/1'),'preview saved step');
   const origin=w.history.state.peekFrom;
   w.history.back();
@@ -79,8 +87,7 @@ async function run(){
       query('#tab-cart').click();
       await until(trolley,'open trolley');
       if(preview){
-        w.scrollTo(0,950);
-        query('.used a').click();
+        await previewFromScroll();
         const peek=()=>w.location.hash==='#/step/1'&&Number.isInteger(w.history.state?.peekFrom);
         await until(peek,'preview');
         for(let i=0;i<3;i++){
